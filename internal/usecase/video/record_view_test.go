@@ -41,7 +41,7 @@ func newViewFixture(t *testing.T, v entity.Video) viewFixture {
 	t.Cleanup(func() { _ = rdb.Close() })
 
 	repo := new(MockVideoRepo)
-	repo.On("GetByID", mock.Anything, v.ID).Return(v, nil)
+	repo.On("GetViewState", mock.Anything, v.ID).Return(v, nil)
 	pub := &fakeViewPublisher{}
 	uc := video.New(repo, view.New(nil, rdb), nil, nil, nil, nil).WithViewPublisher(pub)
 	return viewFixture{uc: uc, repo: repo, mr: mr, pub: pub}
@@ -108,6 +108,7 @@ func TestRecordView_PrivateVideoIsNotFound(t *testing.T) {
 	_, _, err := f.uc.RecordView(context.Background(), "v1", "", "", "1.2.3.4", "UA")
 	assert.ErrorIs(t, err, entity.ErrVideoNotFound)
 
+	f.repo.On("GetByID", mock.Anything, private.ID).Return(private, nil)
 	total, err := f.uc.CurrentViews(context.Background(), "v1", "")
 	assert.ErrorIs(t, err, entity.ErrVideoNotFound)
 	assert.Zero(t, total)
@@ -129,4 +130,20 @@ func TestRecordView_LoggedInViewerDedupsAcrossDevices(t *testing.T) {
 	recorded, _, err = f.uc.RecordView(ctx, "v1", f.ticket(t, "v1", 11*time.Second), "user-7", "5.6.7.8", "Chrome")
 	require.NoError(t, err)
 	assert.False(t, recorded, "same account on another device within 60 s")
+}
+
+func TestRecordView_TicketCannotBeReusedByAnotherViewer(t *testing.T) {
+	t.Parallel()
+	f := newViewFixture(t, publicVideo)
+	ctx := context.Background()
+	ticket := f.ticket(t, "v1", 11*time.Second)
+
+	recorded, total, err := f.uc.RecordView(ctx, "v1", ticket, "user-1", "1.2.3.4", "UA")
+	require.NoError(t, err)
+	assert.True(t, recorded)
+	assert.Equal(t, int64(101), total)
+
+	_, _, err = f.uc.RecordView(ctx, "v1", ticket, "user-2", "1.2.3.4", "UA")
+	require.ErrorIs(t, err, entity.ErrViewTicketInvalid)
+	assert.Len(t, f.pub.got, 1)
 }

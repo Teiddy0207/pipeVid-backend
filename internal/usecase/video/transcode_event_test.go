@@ -28,6 +28,11 @@ func (m *MockVideoRepo) GetByID(ctx context.Context, id string) (entity.Video, e
 	return args.Get(0).(entity.Video), args.Error(1)
 }
 
+func (m *MockVideoRepo) GetViewState(ctx context.Context, id string) (entity.Video, error) {
+	args := m.Called(ctx, id)
+	return args.Get(0).(entity.Video), args.Error(1)
+}
+
 func (m *MockVideoRepo) GetByIDs(ctx context.Context, ids []string) ([]entity.Video, error) {
 	return nil, nil
 }

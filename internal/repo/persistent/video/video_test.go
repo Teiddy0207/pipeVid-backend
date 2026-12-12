@@ -24,6 +24,32 @@ func newRepo(t *testing.T) (repo.VideoRepo, *postgres.Postgres) {
 	return video.New(pg), pg
 }
 
+func TestGetViewStateLoadsAccessAndCount(t *testing.T) {
+	t.Parallel()
+	r := video.New(pgtest.New(t))
+	ctx := context.Background()
+	now := time.Now().UTC()
+	want := entity.Video{
+		ID: uuid.NewString(), UserID: uuid.NewString(), Title: "private video",
+		Status: entity.VideoStatusComplete, Visibility: entity.VideoVisibilityPrivate,
+		Views: 42, CreatedAt: now, UpdatedAt: now,
+	}
+	require.NoError(t, r.Store(ctx, &want))
+
+	got, err := r.GetViewState(ctx, want.ID)
+	require.NoError(t, err)
+	assert.Equal(t, want.ID, got.ID)
+	assert.Equal(t, want.UserID, got.UserID)
+	assert.Equal(t, want.Status, got.Status)
+	assert.Equal(t, want.Visibility, got.Visibility)
+	assert.Equal(t, want.Views, got.Views)
+	assert.True(t, got.ViewableBy(want.UserID))
+	assert.False(t, got.ViewableBy(""))
+
+	_, err = r.GetViewState(ctx, uuid.NewString())
+	assert.ErrorIs(t, err, entity.ErrVideoNotFound)
+}
+
 // storeQueued creates a pending video and queues jobID for it.
 func storeQueued(t *testing.T, r repo.VideoRepo, jobID string) string {
 	t.Helper()

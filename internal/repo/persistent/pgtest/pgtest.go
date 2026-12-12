@@ -1,5 +1,5 @@
-// Package pgtest gives repository tests a throwaway PostgreSQL database with
-// every migration applied. It is only imported from _test files.
+// Package pgtest gives tests and benchmarks a throwaway PostgreSQL database
+// with every migration applied. It is only imported from _test files.
 //
 // Set TEST_PG_URL to any database on the server the tests may use (for the
 // compose stack: postgres://user:<password>@localhost:5435/db). Each call to
@@ -26,7 +26,7 @@ import (
 )
 
 // New returns a Postgres handle on a new, fully migrated database.
-func New(t *testing.T) *postgres.Postgres {
+func New(t testing.TB) *postgres.Postgres {
 	t.Helper()
 
 	adminURL := os.Getenv("TEST_PG_URL")

@@ -17,7 +17,7 @@ type Repo struct {
 	*postgres.Postgres
 }
 
-func New(pg *postgres.Postgres) repo.VideoRepo {
+func New(pg *postgres.Postgres) *Repo {
 	return &Repo{pg}
 }
 
@@ -85,6 +85,20 @@ func (r *Repo) GetByID(ctx context.Context, id string) (entity.Video, error) {
 		Scan(&v.ReplaySessionID, &v.ReplayStartedAt)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return entity.Video{}, fmt.Errorf("VideoRepo - GetByID - replay: %w", err)
+	}
+	return v, nil
+}
+
+// GetViewState loads the fields needed to check playback access and count views.
+func (r *Repo) GetViewState(ctx context.Context, id string) (entity.Video, error) {
+	v := entity.Video{ID: id}
+	err := r.Pool.QueryRow(ctx, `SELECT user_id, status, visibility, views FROM videos WHERE id = $1`, id).
+		Scan(&v.UserID, &v.Status, &v.Visibility, &v.Views)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return entity.Video{}, entity.ErrVideoNotFound
+	}
+	if err != nil {
+		return entity.Video{}, fmt.Errorf("VideoRepo - GetViewState: %w", err)
 	}
 	return v, nil
 }

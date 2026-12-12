@@ -19,8 +19,13 @@ import (
 	"github.com/google/uuid"
 )
 
+type videoRepository interface {
+	repo.VideoRepo
+	GetViewState(ctx context.Context, id string) (entity.Video, error)
+}
+
 type UseCase struct {
-	repo      repo.VideoRepo
+	repo      videoRepository
 	viewRepo  *view.Repo
 	likeRepo  repo.LikeRepo
 	savedRepo repo.SavedVideoRepo
@@ -122,7 +127,7 @@ func (u *UseCase) DisableTicketWait() {
 	u.ticketWaitDisabled = true
 }
 
-func New(r repo.VideoRepo, vRepo *view.Repo, likeRepo repo.LikeRepo, savedRepo repo.SavedVideoRepo, jobs *transcodejob.Enqueuer, notifUc usecase.Notification) *UseCase {
+func New(r videoRepository, vRepo *view.Repo, likeRepo repo.LikeRepo, savedRepo repo.SavedVideoRepo, jobs *transcodejob.Enqueuer, notifUc usecase.Notification) *UseCase {
 	return &UseCase{
 		repo:      r,
 		viewRepo:  vRepo,
@@ -154,7 +159,7 @@ func (u *UseCase) StartViewSession(ctx context.Context, videoID, userID string) 
 func (u *UseCase) RecordView(ctx context.Context, videoID, ticket, userID, clientIP, userAgent string) (bool, int64, error) {
 	// Viewability first: a private video answers 404 whether or not the
 	// caller holds a ticket, so its existence doesn't leak.
-	v, err := u.repo.GetByID(ctx, videoID)
+	v, err := u.repo.GetViewState(ctx, videoID)
 	if err != nil {
 		return false, 0, err
 	}
@@ -169,11 +174,7 @@ func (u *UseCase) RecordView(ctx context.Context, videoID, ticket, userID, clien
 	if u.ticketWaitDisabled {
 		minWatch = 0
 	}
-	if err := u.viewRepo.RedeemViewTicket(ctx, ticket, videoID, minWatch); err != nil {
-		return false, 0, err
-	}
-
-	recorded, _, err := u.viewRepo.RecordView(ctx, videoID, userID, clientIP, userAgent)
+	recorded, err := u.viewRepo.RecordTicketedView(ctx, videoID, ticket, userID, clientIP, userAgent, minWatch)
 	if err != nil {
 		return false, 0, err
 	}
