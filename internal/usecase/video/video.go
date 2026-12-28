@@ -373,6 +373,7 @@ const trendingScanLimit = 100
 // video ahead of an old one that's merely accumulated more views over time.
 // Falls back to ListPublicVideos (sorted by recency) when Redis has no
 // trending data yet — e.g. a fresh deployment before any view has landed.
+// Reels are left out: they belong to GetReelsFeed.
 func (u *UseCase) GetTrending(ctx context.Context, window, userID string, page, limit int) (response.PageResponse[response.VideoResponse], error) {
 	days := 1
 	if window == "7d" {
@@ -385,7 +386,7 @@ func (u *UseCase) GetTrending(ctx context.Context, window, userID string, page, 
 	}
 
 	if len(rankedIDs) == 0 {
-		return u.ListPublicVideos(ctx, userID, "", "", page, limit)
+		return u.listPublicVideos(ctx, userID, "", "", true, page, limit)
 	}
 
 	videos, err := u.repo.GetByIDs(ctx, rankedIDs)
@@ -400,7 +401,7 @@ func (u *UseCase) GetTrending(ctx context.Context, window, userID string, page, 
 
 	ranked := make([]entity.Video, 0, len(videos))
 	for _, id := range rankedIDs {
-		if v, ok := byID[id]; ok {
+		if v, ok := byID[id]; ok && !v.IsReel {
 			ranked = append(ranked, v)
 		}
 	}
@@ -420,9 +421,8 @@ func (u *UseCase) GetTrending(ctx context.Context, window, userID string, page, 
 
 // GetReelsFeed ranks short-form ("reel") videos by the same recent-window
 // view-count mechanism as GetTrending, but restricted to entity.Video.IsReel.
-// Falls back to the newest reels by recency (a plain SQL-paginated query,
-// not limited by trendingScanLimit) whenever Redis has no ranked IDs yet, or
-// when none of the currently-trending videos happen to be reels.
+// Every other public reel follows, newest first, so a reel nobody has watched
+// in the window (every new upload) still appears in the feed.
 //
 // Each reel carries LikesCount/IsLiked for userID: the reels UI toggles the
 // heart from is_liked, so leaving it false on an already-liked reel made the
@@ -468,79 +468,64 @@ func (u *UseCase) getReelsFeed(ctx context.Context, window string, page, limit i
 		rankedIDs, _ = u.viewRepo.GetTrendingVideoIDs(ctx, days, trendingScanLimit)
 	}
 
-	reelIDsInRankOrder := make([]string, 0, len(rankedIDs))
+	// Best-effort: without a ranking the feed is simply newest first.
+	var ranked []entity.Video
 	if len(rankedIDs) > 0 {
-		videos, err := u.repo.GetByIDs(ctx, rankedIDs)
-		if err == nil {
+		if videos, err := u.repo.GetByIDs(ctx, rankedIDs); err == nil {
 			byID := make(map[string]entity.Video, len(videos))
 			for _, v := range videos {
-				if v.IsReel {
-					byID[v.ID] = v
-				}
+				byID[v.ID] = v
 			}
 			for _, id := range rankedIDs {
-				if _, ok := byID[id]; ok {
-					reelIDsInRankOrder = append(reelIDsInRankOrder, id)
+				if v, ok := byID[id]; ok && v.IsReel {
+					ranked = append(ranked, v)
 				}
 			}
 		}
 	}
 
-	if len(reelIDsInRankOrder) == 0 {
-		return u.listReelsByRecency(ctx, page, limit)
-	}
-
-	videos, err := u.repo.GetByIDs(ctx, reelIDsInRankOrder)
-	if err != nil {
-		return response.PageResponse[response.VideoResponse]{}, fmt.Errorf("VideoUseCase - GetReelsFeed - GetByIDs: %w", err)
-	}
-
-	byID := make(map[string]entity.Video, len(videos))
-	for _, v := range videos {
-		byID[v.ID] = v
-	}
-
-	ranked := make([]entity.Video, 0, len(videos))
-	for _, id := range reelIDsInRankOrder {
-		if v, ok := byID[id]; ok {
-			ranked = append(ranked, v)
-		}
-	}
-
-	total := len(ranked)
+	// The feed is ranked reels followed by the rest, so the page window
+	// [offset, offset+limit) may cover either part or straddle both.
+	page, limit = max(page, 1), max(limit, 1)
 	offset := (page - 1) * limit
-	if offset >= total {
-		return mapper.ToVideoPageResponse(nil, total, page, limit), nil
-	}
-	end := offset + limit
-	if end > total {
-		end = total
+	start := min(offset, len(ranked))
+	end := min(offset+limit, len(ranked))
+	items := append([]entity.Video{}, ranked[start:end]...)
+
+	rankedReelIDs := make([]string, len(ranked))
+	for i, v := range ranked {
+		rankedReelIDs[i] = v.ID
 	}
 
-	return mapper.ToVideoPageResponse(ranked[offset:end], total, page, limit), nil
-}
-
-func (u *UseCase) listReelsByRecency(ctx context.Context, page, limit int) (response.PageResponse[response.VideoResponse], error) {
-	offset := (page - 1) * limit
 	status := entity.VideoStatusComplete
 	visibility := entity.VideoVisibilityPublic
 	isReel := true
 
-	videos, total, err := u.repo.List(ctx, repo.VideoFilter{
+	// Queried even when the page is already full: its total is needed.
+	rest, restTotal, err := u.repo.List(ctx, repo.VideoFilter{
 		Status:     &status,
 		Visibility: &visibility,
 		IsReel:     &isReel,
-		Limit:      uint64(limit),
-		Offset:     uint64(offset),
+		ExcludeIDs: rankedReelIDs,
+		Limit:      uint64(limit - len(items)),
+		Offset:     uint64(max(offset-len(ranked), 0)),
 	})
 	if err != nil {
-		return response.PageResponse[response.VideoResponse]{}, fmt.Errorf("VideoUseCase - listReelsByRecency - List: %w", err)
+		return response.PageResponse[response.VideoResponse]{}, fmt.Errorf("VideoUseCase - GetReelsFeed - List: %w", err)
 	}
 
-	return mapper.ToVideoPageResponse(videos, total, page, limit), nil
+	return mapper.ToVideoPageResponse(append(items, rest...), len(ranked)+restTotal, page, limit), nil
 }
 
+// ListPublicVideos lists public/complete videos, newest first. Reels are
+// left out of general and category listings (home page, up-next), but kept
+// when searching or listing one channel's videos.
 func (u *UseCase) ListPublicVideos(ctx context.Context, userID, category, query string, page, limit int) (response.PageResponse[response.VideoResponse], error) {
+	hideReels := userID == "" && query == ""
+	return u.listPublicVideos(ctx, userID, category, query, hideReels, page, limit)
+}
+
+func (u *UseCase) listPublicVideos(ctx context.Context, userID, category, query string, hideReels bool, page, limit int) (response.PageResponse[response.VideoResponse], error) {
 	offset := (page - 1) * limit
 	status := entity.VideoStatusComplete
 	visibility := entity.VideoVisibilityPublic
@@ -553,6 +538,10 @@ func (u *UseCase) ListPublicVideos(ctx context.Context, userID, category, query 
 		Visibility: &visibility,
 		Limit:      uint64(limit),
 		Offset:     uint64(offset),
+	}
+	if hideReels {
+		isReel := false
+		filter.IsReel = &isReel
 	}
 
 	videos, total, err := u.repo.List(ctx, filter)

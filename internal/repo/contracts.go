@@ -51,6 +51,7 @@ type (
 		Status     *entity.VideoStatus
 		Visibility *entity.VideoVisibility
 		IsReel     *bool
+		ExcludeIDs []string
 		Limit      uint64
 		Offset     uint64
 	}

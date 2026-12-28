@@ -321,3 +321,35 @@ func TestGetByIDIncludesReplaySession(t *testing.T) {
 	require.NotNil(t, after.ReplayStartedAt)
 	require.True(t, started.Equal(*after.ReplayStartedAt))
 }
+
+func TestListExcludeIDs(t *testing.T) {
+	t.Parallel()
+	r, _ := newRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	owner := uuid.NewString()
+
+	var ids []string
+	for i := range 3 {
+		v := entity.Video{
+			ID: uuid.NewString(), UserID: owner, Title: "reel", IsReel: true,
+			Status: entity.VideoStatusComplete, Visibility: entity.VideoVisibilityPublic,
+			CreatedAt: now.Add(time.Duration(i) * time.Second), UpdatedAt: now,
+		}
+		require.NoError(t, r.Store(ctx, &v))
+		ids = append(ids, v.ID)
+	}
+
+	isReel := true
+	got, total, err := r.List(ctx, repo.VideoFilter{UserID: owner, IsReel: &isReel, ExcludeIDs: ids[1:2], Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	require.Len(t, got, 2)
+	assert.Equal(t, []string{ids[2], ids[0]}, []string{got[0].ID, got[1].ID})
+
+	// Limit 0 still reports the total (a feed page filled by ranked reels).
+	got, total, err = r.List(ctx, repo.VideoFilter{UserID: owner, IsReel: &isReel, Limit: 0})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	assert.Equal(t, 3, total)
+}

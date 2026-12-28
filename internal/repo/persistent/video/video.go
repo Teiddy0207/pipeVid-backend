@@ -170,6 +170,9 @@ func (r *Repo) List(ctx context.Context, filter repo.VideoFilter) ([]entity.Vide
 	if filter.IsReel != nil {
 		countBuilder = countBuilder.Where(sq.Eq{"v.is_reel": *filter.IsReel})
 	}
+	if len(filter.ExcludeIDs) > 0 {
+		countBuilder = countBuilder.Where(sq.NotEq{"v.id": filter.ExcludeIDs})
+	}
 
 	countSQL, countArgs, err := countBuilder.ToSql()
 	if err != nil {
@@ -213,6 +216,9 @@ func (r *Repo) List(ctx context.Context, filter repo.VideoFilter) ([]entity.Vide
 	}
 	if filter.IsReel != nil {
 		dataBuilder = dataBuilder.Where(sq.Eq{"v.is_reel": *filter.IsReel})
+	}
+	if len(filter.ExcludeIDs) > 0 {
+		dataBuilder = dataBuilder.Where(sq.NotEq{"v.id": filter.ExcludeIDs})
 	}
 
 	dataSQL, dataArgs, err := dataBuilder.ToSql()

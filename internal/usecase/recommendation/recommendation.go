@@ -239,7 +239,8 @@ func allFinite(matrix [][]float64) bool {
 func (u *UseCase) GetPersonalizedFeed(ctx context.Context, userID string, page, limit int) (response.PageResponse[response.RecommendedVideoItem], error) {
 	status := entity.VideoStatusComplete
 	visibility := entity.VideoVisibilityPublic
-	allVideos, totalVideos, err := u.videoRepo.List(ctx, repo.VideoFilter{Status: &status, Visibility: &visibility, Limit: candidatePoolSize})
+	isReel := false // reels are only served by the reels feed
+	allVideos, totalVideos, err := u.videoRepo.List(ctx, repo.VideoFilter{Status: &status, Visibility: &visibility, IsReel: &isReel, Limit: candidatePoolSize})
 	if err != nil {
 		return response.PageResponse[response.RecommendedVideoItem]{}, fmt.Errorf("RecommendationUseCase - List: %w", err)
 	}
