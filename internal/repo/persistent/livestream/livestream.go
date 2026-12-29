@@ -53,7 +53,7 @@ func (r *Repo) GetByID(ctx context.Context, id string) (entity.Livestream, error
 	sql, args, err := r.Builder.
 		Select(livestreamSelectColumns...).
 		From("livestreams ls").
-		LeftJoin("users u ON ls.user_id::text = u.id::text").
+		LeftJoin("users u ON ls.user_id = u.id").
 		Where(sq.Eq{"ls.id": id}).
 		ToSql()
 	if err != nil {
@@ -75,7 +75,7 @@ func (r *Repo) GetByUserID(ctx context.Context, userID string) (entity.Livestrea
 	sql, args, err := r.Builder.
 		Select(livestreamSelectColumns...).
 		From("livestreams ls").
-		LeftJoin("users u ON ls.user_id::text = u.id::text").
+		LeftJoin("users u ON ls.user_id = u.id").
 		Where(sq.Eq{"ls.user_id": userID}).
 		ToSql()
 	if err != nil {
@@ -97,7 +97,7 @@ func (r *Repo) GetByStreamKey(ctx context.Context, streamKey string) (entity.Liv
 	sql, args, err := r.Builder.
 		Select(livestreamSelectColumns...).
 		From("livestreams ls").
-		LeftJoin("users u ON ls.user_id::text = u.id::text").
+		LeftJoin("users u ON ls.user_id = u.id").
 		Where(sq.Eq{"ls.stream_key": streamKey}).
 		ToSql()
 	if err != nil {
@@ -135,7 +135,7 @@ func (r *Repo) ListActive(ctx context.Context, category string, limit, offset in
 	dataBuilder := r.Builder.
 		Select(livestreamSelectColumns...).
 		From("livestreams ls").
-		LeftJoin("users u ON ls.user_id::text = u.id::text").
+		LeftJoin("users u ON ls.user_id = u.id").
 		Where(sq.Eq{"ls.is_live": true}).
 		OrderBy("ls.viewers_count DESC").
 		Limit(uint64(limit)).

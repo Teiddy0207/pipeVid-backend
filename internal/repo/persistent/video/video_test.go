@@ -26,11 +26,12 @@ func newRepo(t *testing.T) (repo.VideoRepo, *postgres.Postgres) {
 
 func TestGetViewStateLoadsAccessAndCount(t *testing.T) {
 	t.Parallel()
-	r := video.New(pgtest.New(t))
+	pg := pgtest.New(t)
+	r := video.New(pg)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	want := entity.Video{
-		ID: uuid.NewString(), UserID: uuid.NewString(), Title: "private video",
+		ID: uuid.NewString(), UserID: pgtest.User(t, pg), Title: "private video",
 		Status: entity.VideoStatusComplete, Visibility: entity.VideoVisibilityPrivate,
 		Views: 42, CreatedAt: now, UpdatedAt: now,
 	}
@@ -50,14 +51,19 @@ func TestGetViewStateLoadsAccessAndCount(t *testing.T) {
 	assert.ErrorIs(t, err, entity.ErrVideoNotFound)
 }
 
+// jobID turns a readable name into a fixed UUID: job IDs are uuid columns.
+func jobID(name string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(name)).String()
+}
+
 // storeQueued creates a pending video and queues jobID for it.
-func storeQueued(t *testing.T, r repo.VideoRepo, jobID string) string {
+func storeQueued(t *testing.T, r repo.VideoRepo, pg *postgres.Postgres, jobID string) string {
 	t.Helper()
 	ctx := context.Background()
 
 	now := time.Now().UTC()
 	v := entity.Video{
-		ID: uuid.NewString(), UserID: uuid.NewString(), Title: "t", Category: "General",
+		ID: uuid.NewString(), UserID: pgtest.User(t, pg), Title: "t", Category: "General",
 		Status: entity.VideoStatusPending, Visibility: entity.VideoVisibilityPublic,
 		Duration: "00:00", CreatedAt: now, UpdatedAt: now,
 	}
@@ -92,31 +98,31 @@ func countKeys(t *testing.T, pg *postgres.Postgres, jobID string) int {
 
 func TestMarkQueued_OnlyFromExpectedStatus(t *testing.T) {
 	t.Parallel()
-	r, _ := newRepo(t)
+	r, pg := newRepo(t)
 	ctx := context.Background()
 
-	id := storeQueued(t, r, "job-1")
+	id := storeQueued(t, r, pg, jobID("job-1"))
 
 	// A second confirm must not enqueue another job.
-	ok, err := r.MarkQueued(ctx, id, "job-2", entity.VideoStatusPending, time.Now())
+	ok, err := r.MarkQueued(ctx, id, jobID("job-2"), entity.VideoStatusPending, time.Now())
 	require.NoError(t, err)
 	assert.False(t, ok)
 
 	v, err := r.GetByID(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, entity.VideoStatusProcessing, v.Status)
-	assert.Equal(t, "job-1", v.CurrentJobID)
+	assert.Equal(t, jobID("job-1"), v.CurrentJobID)
 	assert.NotNil(t, v.QueuedAt)
 	assert.Nil(t, v.TranscodeStartedAt)
 }
 
 func TestRevertQueued(t *testing.T) {
 	t.Parallel()
-	r, _ := newRepo(t)
+	r, pg := newRepo(t)
 	ctx := context.Background()
 
-	id := storeQueued(t, r, "job-1")
-	require.NoError(t, r.RevertQueued(ctx, id, "job-1", entity.VideoStatusPending, time.Now()))
+	id := storeQueued(t, r, pg, jobID("job-1"))
+	require.NoError(t, r.RevertQueued(ctx, id, jobID("job-1"), entity.VideoStatusPending, time.Now()))
 
 	v, err := r.GetByID(ctx, id)
 	require.NoError(t, err)
@@ -128,30 +134,30 @@ func TestApplyTranscodeEvent_HappyPathAndDuplicates(t *testing.T) {
 	r, pg := newRepo(t)
 	ctx := context.Background()
 
-	id := storeQueued(t, r, "job-1")
+	id := storeQueued(t, r, pg, jobID("job-1"))
 
-	res, err := r.ApplyTranscodeEvent(ctx, event(id, "job-1", entity.TranscodeEventProcessing), time.Now())
+	res, err := r.ApplyTranscodeEvent(ctx, event(id, jobID("job-1"), entity.TranscodeEventProcessing), time.Now())
 	require.NoError(t, err)
 	assert.True(t, res.Applied)
 
 	// Redelivered PROCESSING: same key → duplicate no-op.
-	res, err = r.ApplyTranscodeEvent(ctx, event(id, "job-1", entity.TranscodeEventProcessing), time.Now())
+	res, err = r.ApplyTranscodeEvent(ctx, event(id, jobID("job-1"), entity.TranscodeEventProcessing), time.Now())
 	require.NoError(t, err)
 	assert.False(t, res.Applied)
 	assert.Equal(t, entity.TranscodeSkipDuplicate, res.Reason)
 
-	res, err = r.ApplyTranscodeEvent(ctx, event(id, "job-1", entity.TranscodeEventCompleted), time.Now())
+	res, err = r.ApplyTranscodeEvent(ctx, event(id, jobID("job-1"), entity.TranscodeEventCompleted), time.Now())
 	require.NoError(t, err)
 	assert.True(t, res.Applied)
 	assert.Equal(t, entity.VideoStatusProcessing, res.Before.Status)
 
 	// Redelivered COMPLETED → duplicate.
-	res, err = r.ApplyTranscodeEvent(ctx, event(id, "job-1", entity.TranscodeEventCompleted), time.Now())
+	res, err = r.ApplyTranscodeEvent(ctx, event(id, jobID("job-1"), entity.TranscodeEventCompleted), time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, entity.TranscodeSkipDuplicate, res.Reason)
 
 	// A FAILED after COMPLETED is a backwards move → rejected.
-	res, err = r.ApplyTranscodeEvent(ctx, event(id, "job-1", entity.TranscodeEventFailed), time.Now())
+	res, err = r.ApplyTranscodeEvent(ctx, event(id, jobID("job-1"), entity.TranscodeEventFailed), time.Now())
 	require.NoError(t, err)
 	assert.False(t, res.Applied)
 	assert.Equal(t, entity.TranscodeSkipInvalidTransition, res.Reason)
@@ -165,17 +171,17 @@ func TestApplyTranscodeEvent_HappyPathAndDuplicates(t *testing.T) {
 	assert.False(t, v.TranscodeCompletedAt.Before(*v.TranscodeStartedAt))
 
 	// One row per distinct key: PROCESSING, COMPLETED, FAILED.
-	assert.Equal(t, 3, countKeys(t, pg, "job-1"))
+	assert.Equal(t, 3, countKeys(t, pg, jobID("job-1")))
 }
 
 func TestApplyTranscodeEvent_StaleJob(t *testing.T) {
 	t.Parallel()
-	r, _ := newRepo(t)
+	r, pg := newRepo(t)
 	ctx := context.Background()
 
-	id := storeQueued(t, r, "job-new")
+	id := storeQueued(t, r, pg, jobID("job-new"))
 
-	res, err := r.ApplyTranscodeEvent(ctx, event(id, "job-old", entity.TranscodeEventCompleted), time.Now())
+	res, err := r.ApplyTranscodeEvent(ctx, event(id, jobID("job-old"), entity.TranscodeEventCompleted), time.Now())
 	require.NoError(t, err)
 	assert.False(t, res.Applied)
 	assert.Equal(t, entity.TranscodeSkipStaleJob, res.Reason)
@@ -189,10 +195,10 @@ func TestApplyTranscodeEvent_UnknownVideo(t *testing.T) {
 	t.Parallel()
 	r, pg := newRepo(t)
 
-	_, err := r.ApplyTranscodeEvent(context.Background(), event(uuid.NewString(), "job-x", entity.TranscodeEventCompleted), time.Now())
+	_, err := r.ApplyTranscodeEvent(context.Background(), event(uuid.NewString(), jobID("job-x"), entity.TranscodeEventCompleted), time.Now())
 	require.ErrorIs(t, err, entity.ErrVideoNotFound)
 	// The transaction rolled back, so the key was not burned.
-	assert.Equal(t, 0, countKeys(t, pg, "job-x"))
+	assert.Equal(t, 0, countKeys(t, pg, jobID("job-x")))
 }
 
 // Test scenario 2 of the proposal (§7.5): the same webhook sent many times
@@ -201,7 +207,7 @@ func TestApplyTranscodeEvent_ConcurrentDuplicates(t *testing.T) {
 	t.Parallel()
 	r, pg := newRepo(t)
 
-	id := storeQueued(t, r, "job-1")
+	id := storeQueued(t, r, pg, jobID("job-1"))
 
 	const n = 10
 	results := make([]entity.TranscodeEventResult, n)
@@ -211,7 +217,7 @@ func TestApplyTranscodeEvent_ConcurrentDuplicates(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i], errs[i] = r.ApplyTranscodeEvent(context.Background(), event(id, "job-1", entity.TranscodeEventCompleted), time.Now())
+			results[i], errs[i] = r.ApplyTranscodeEvent(context.Background(), event(id, jobID("job-1"), entity.TranscodeEventCompleted), time.Now())
 		}()
 	}
 	wg.Wait()
@@ -226,17 +232,17 @@ func TestApplyTranscodeEvent_ConcurrentDuplicates(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, applied)
-	assert.Equal(t, 1, countKeys(t, pg, "job-1"))
+	assert.Equal(t, 1, countKeys(t, pg, jobID("job-1")))
 }
 
 // Racing COMPLETED and FAILED for the same job: exactly one wins and the
 // final status matches the winner.
 func TestApplyTranscodeEvent_ConcurrentConflictingEvents(t *testing.T) {
 	t.Parallel()
-	r, _ := newRepo(t)
+	r, pg := newRepo(t)
 	ctx := context.Background()
 
-	id := storeQueued(t, r, "job-1")
+	id := storeQueued(t, r, pg, jobID("job-1"))
 
 	statuses := []entity.TranscodeEventStatus{
 		entity.TranscodeEventCompleted, entity.TranscodeEventFailed,
@@ -249,7 +255,7 @@ func TestApplyTranscodeEvent_ConcurrentConflictingEvents(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, err := r.ApplyTranscodeEvent(ctx, event(id, "job-1", s), time.Now())
+			res, err := r.ApplyTranscodeEvent(ctx, event(id, jobID("job-1"), s), time.Now())
 			assert.NoError(t, err)
 			results[i] = res
 		}()
@@ -279,14 +285,14 @@ func TestApplyTranscodeEvent_ConcurrentConflictingEvents(t *testing.T) {
 // stale status back.
 func TestUpdate_DoesNotOverwriteStatus(t *testing.T) {
 	t.Parallel()
-	r, _ := newRepo(t)
+	r, pg := newRepo(t)
 	ctx := context.Background()
 
-	id := storeQueued(t, r, "job-1")
+	id := storeQueued(t, r, pg, jobID("job-1"))
 	stale, err := r.GetByID(ctx, id)
 	require.NoError(t, err)
 
-	_, err = r.ApplyTranscodeEvent(ctx, event(id, "job-1", entity.TranscodeEventCompleted), time.Now())
+	_, err = r.ApplyTranscodeEvent(ctx, event(id, jobID("job-1"), entity.TranscodeEventCompleted), time.Now())
 	require.NoError(t, err)
 
 	stale.Title = "edited"
@@ -303,7 +309,7 @@ func TestUpdate_DoesNotOverwriteStatus(t *testing.T) {
 func TestGetByIDIncludesReplaySession(t *testing.T) {
 	r, pg := newRepo(t)
 	ctx := context.Background()
-	videoID := storeQueued(t, r, "replay-metadata-job")
+	videoID := storeQueued(t, r, pg, jobID("replay-metadata-job"))
 	before, err := r.GetByID(ctx, videoID)
 	require.NoError(t, err)
 	require.Empty(t, before.ReplaySessionID)
@@ -324,10 +330,10 @@ func TestGetByIDIncludesReplaySession(t *testing.T) {
 
 func TestListExcludeIDs(t *testing.T) {
 	t.Parallel()
-	r, _ := newRepo(t)
+	r, pg := newRepo(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	owner := uuid.NewString()
+	owner := pgtest.User(t, pg)
 
 	var ids []string
 	for i := range 3 {
@@ -352,4 +358,53 @@ func TestListExcludeIDs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 	assert.Equal(t, 3, total)
+}
+
+// Deleting a video removes everything that only makes sense with it, and
+// nothing that belongs to another video.
+func TestDeleteRemovesDependentRows(t *testing.T) {
+	t.Parallel()
+	r, pg := newRepo(t)
+	ctx := context.Background()
+	deleted, kept := storeQueued(t, r, pg, jobID("job-1")), storeQueued(t, r, pg, jobID("job-2"))
+	viewer := pgtest.User(t, pg)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		_, err := pg.Pool.Exec(ctx, sql, args...)
+		require.NoError(t, err)
+	}
+	for _, id := range []string{deleted, kept} {
+		exec(`INSERT INTO comments (id, video_id, user_id, content) VALUES (gen_random_uuid(), $1, $2, 'hi')`, id, viewer)
+		exec(`INSERT INTO comments (id, video_id, user_id, content, parent_id) SELECT gen_random_uuid(), $1, $2, 'reply', id FROM comments WHERE video_id = $1`, id, viewer)
+		exec(`INSERT INTO comment_likes (id, comment_id, user_id) SELECT gen_random_uuid(), id, $2 FROM comments WHERE video_id = $1 AND parent_id IS NOT NULL`, id, viewer)
+		exec(`INSERT INTO likes (id, video_id, user_id) VALUES (gen_random_uuid(), $1, $2)`, id, viewer)
+		exec(`INSERT INTO saved_videos (id, video_id, user_id) VALUES (gen_random_uuid(), $1, $2)`, id, viewer)
+		exec(`INSERT INTO watch_history (user_id, video_id) VALUES ($2, $1)`, id, viewer)
+		exec(`INSERT INTO video_subtitles (id, video_id, seq, start_sec, end_sec) VALUES (gen_random_uuid(), $1, 1, 0, 1)`, id)
+	}
+
+	require.NoError(t, r.Delete(ctx, deleted))
+
+	want := map[string]int{"videos": 1, "comments": 2, "comment_likes": 1, "likes": 1, "saved_videos": 1, "watch_history": 1, "video_subtitles": 1}
+	for table, n := range want {
+		var got int
+		require.NoError(t, pg.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM "+table).Scan(&got))
+		assert.Equal(t, n, got, table)
+	}
+	_, err := r.GetByID(ctx, kept)
+	require.NoError(t, err)
+}
+
+func TestForeignKeysRefuseMissingParents(t *testing.T) {
+	t.Parallel()
+	r, pg := newRepo(t)
+	ctx := context.Background()
+	id := storeQueued(t, r, pg, jobID("job-1"))
+	v, err := r.GetByID(ctx, id)
+	require.NoError(t, err)
+
+	_, err = pg.Pool.Exec(ctx, `INSERT INTO likes (id, video_id, user_id) VALUES (gen_random_uuid(), gen_random_uuid(), $1)`, v.UserID)
+	require.ErrorContains(t, err, "likes_video_id_fkey")
+	_, err = pg.Pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, v.UserID)
+	require.ErrorContains(t, err, "videos_user_id_fkey")
 }

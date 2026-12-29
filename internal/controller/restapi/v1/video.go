@@ -236,6 +236,9 @@ func (r *V1) confirmVideoUpload(ctx *fiber.Ctx) error {
 		r.l.Error(err, "restapi - v1 - confirmVideoUpload")
 		return errorResponse(ctx, http.StatusBadRequest, "invalid request body")
 	}
+	if err := r.v.Struct(body); err != nil {
+		return errorResponse(ctx, http.StatusBadRequest, err.Error())
+	}
 
 	userID := getUserID(ctx)
 

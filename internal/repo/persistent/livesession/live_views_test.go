@@ -17,7 +17,7 @@ func TestReplayInheritsLiveViewsExactlyOnce(t *testing.T) {
 	pg := pgtest.New(t)
 	ctx := context.Background()
 	r := livesession.New(pg)
-	stream, session, videoID, owner := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	stream, session, videoID, owner := uuid.NewString(), uuid.NewString(), uuid.NewString(), pgtest.User(t, pg)
 	_, err := pg.Pool.Exec(ctx, `INSERT INTO livestreams (id,user_id,stream_key) VALUES ($1,$2,$3)`, stream, owner, uuid.NewString())
 	require.NoError(t, err)
 	now := time.Now().UTC()

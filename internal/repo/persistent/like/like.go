@@ -141,7 +141,7 @@ func (r *Repo) GetLikeInfo(ctx context.Context, videoIDs []string, userID string
 
 	sql, args, err := r.Builder.
 		Select("video_id", "COUNT(*)").
-		Column(squirrel.Expr("BOOL_OR(user_id = ?)", userID)).
+		Column(squirrel.Expr("BOOL_OR(user_id::text = ?)", userID)).
 		From("likes").
 		Where(squirrel.Eq{"video_id": videoIDs}).
 		GroupBy("video_id").

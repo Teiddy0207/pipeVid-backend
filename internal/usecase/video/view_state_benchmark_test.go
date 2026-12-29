@@ -69,7 +69,8 @@ func BenchmarkViewStateLookup(b *testing.B) {
 	}
 
 	ctx := context.Background()
-	videos := persistvideo.New(pgtest.New(b))
+	pg := pgtest.New(b)
+	videos := persistvideo.New(pg)
 	rdb, err := redispkg.New(redisAddr, "", 0)
 	require.NoError(b, err)
 	b.Cleanup(func() { _ = rdb.Close() })
@@ -84,7 +85,7 @@ func BenchmarkViewStateLookup(b *testing.B) {
 			_ = rdb.Client.Del(ctx, keys...).Err()
 		}
 	})
-	ownerID := uuid.NewString()
+	ownerID := pgtest.User(b, pg)
 	now := time.Now().UTC()
 	for i := 0; i < fixtureSize; i++ {
 		f := entity.Video{

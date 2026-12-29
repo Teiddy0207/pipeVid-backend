@@ -61,7 +61,7 @@ func (r *Repo) ListByUser(ctx context.Context, userID string, limit, offset int)
 		Select("v.id", "v.user_id", "COALESCE(u.username, u.email, 'Creator')", "COALESCE(u.avatar_url, '')", "v.title", "v.description", "v.category", "v.status", "v.visibility", "v.raw_s3_key", "v.hls_url", "v.thumbnail_url", "v.duration", "v.views", "v.created_at", "v.updated_at", "wh.position_seconds", "wh.completed", "wh.playback_duration_seconds").
 		From("watch_history wh").
 		Join("videos v ON wh.video_id = v.id").
-		LeftJoin("users u ON v.user_id::text = u.id::text").
+		LeftJoin("users u ON v.user_id = u.id").
 		Where(sq.Eq{"wh.user_id": userID}).
 		Where(viewableBy(userID)).
 		OrderBy("wh.last_watched_at DESC").

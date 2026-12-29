@@ -53,6 +53,10 @@ func (r *Repo) Unfollow(ctx context.Context, followerID, channelID string) error
 }
 
 func (r *Repo) IsFollowing(ctx context.Context, followerID, channelID string) (bool, error) {
+	if followerID == "" { // anonymous viewer
+		return false, nil
+	}
+
 	sql, args, err := r.Builder.
 		Select("1").
 		From("follows").
@@ -110,7 +114,7 @@ func (r *Repo) ListFollowedChannels(ctx context.Context, followerID string, page
 	dataSQL, dataArgs, err := r.Builder.
 		Select("u.id", "u.username", "u.email", "COALESCE(u.avatar_url, '')", "u.password_hash", "u.is_banned", "u.created_at", "u.updated_at").
 		From("follows f").
-		Join("users u ON u.id::text = f.channel_id").
+		Join("users u ON u.id = f.channel_id").
 		Where(sq.Eq{"f.follower_id": followerID}).
 		OrderBy("f.created_at DESC").
 		Limit(uint64(limit)).
@@ -145,7 +149,7 @@ func (r *Repo) ListFollowers(ctx context.Context, channelID string, limit int) (
 	sql, args, err := r.Builder.
 		Select("u.id", "u.username", "u.email", "COALESCE(u.avatar_url, '')", "u.password_hash", "u.is_banned", "u.created_at", "u.updated_at").
 		From("follows f").
-		Join("users u ON u.id::text = f.follower_id").
+		Join("users u ON u.id = f.follower_id").
 		Where(sq.Eq{"f.channel_id": channelID}).
 		OrderBy("f.created_at DESC").
 		Limit(uint64(limit)).

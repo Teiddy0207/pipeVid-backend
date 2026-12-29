@@ -14,11 +14,15 @@ import (
 
 type fakeDB struct {
 	fail bool
+	err  error
 	args []any
 }
 
 func (d *fakeDB) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
 	d.args = args
+	if d.err != nil {
+		return pgconn.CommandTag{}, d.err
+	}
 	if d.fail {
 		return pgconn.CommandTag{}, errors.New("database unavailable")
 	}
@@ -82,4 +86,20 @@ func TestQueueFailureDoesNotReportSuccess(t *testing.T) {
 	s, mr, _ := setup(t)
 	mr.SetError("ERR unavailable")
 	require.Error(t, s.Save(context.Background(), "u", "v", Progress{Position: 20}))
+}
+
+// A checkpoint for a deleted video can never be stored; it must leave the queue.
+func TestEventForDeletedVideoIsDropped(t *testing.T) {
+	s, _, db := setup(t)
+	ctx := context.Background()
+	require.NoError(t, s.Redis.XGroupCreateMkStream(ctx, Stream, group, "0").Err())
+	require.NoError(t, s.Save(ctx, "u", "deleted", Progress{Position: 10}))
+	events, err := s.Redis.XRange(ctx, Stream, "-", "+").Result()
+	require.NoError(t, err)
+
+	db.err = &pgconn.PgError{Code: foreignKeyViolation}
+	require.NoError(t, s.handle(ctx, events[0]))
+	left, err := s.Redis.XLen(ctx, Stream).Result()
+	require.NoError(t, err)
+	require.Zero(t, left)
 }

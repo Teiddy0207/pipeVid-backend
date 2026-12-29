@@ -3,6 +3,7 @@ package chatmessage
 import (
 	"context"
 	"fmt"
+	sq "github.com/Masterminds/squirrel"
 
 	"github.com/evrone/go-clean-template/internal/entity"
 	"github.com/evrone/go-clean-template/internal/repo"
@@ -21,7 +22,7 @@ func (r *Repo) Store(ctx context.Context, msg *entity.LiveChatMessage) error {
 	sql, args, err := r.Builder.
 		Insert("live_chat_messages").
 		Columns("session_id", "user_id", "username", "avatar", "text", "created_at").
-		Values(msg.SessionID, msg.UserID, msg.Username, msg.Avatar, msg.Text, msg.CreatedAt).
+		Values(msg.SessionID, sq.Expr("NULLIF(?, '')::uuid", msg.UserID), msg.Username, msg.Avatar, msg.Text, msg.CreatedAt).
 		ToSql()
 	if err != nil {
 		return fmt.Errorf("ChatMessageRepo - Store - Builder: %w", err)

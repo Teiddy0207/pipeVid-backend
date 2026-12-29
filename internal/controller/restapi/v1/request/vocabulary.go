@@ -6,6 +6,6 @@ type SaveWordRequest struct {
 	PartOfSpeech string `json:"part_of_speech"`
 	Meaning      string `json:"meaning"        validate:"required"`
 	Example      string `json:"example"`
-	VideoID      string `json:"video_id"`
+	VideoID      string `json:"video_id" validate:"omitempty,uuid"`
 	VideoTitle   string `json:"video_title"`
 }

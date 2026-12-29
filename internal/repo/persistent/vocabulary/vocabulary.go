@@ -21,7 +21,7 @@ func (r *Repo) SaveWord(ctx context.Context, item *entity.Vocabulary) error {
 	sql, args, err := r.Builder.
 		Insert("user_vocabulary").
 		Columns("id", "user_id", "word", "ipa", "part_of_speech", "meaning", "example", "video_id", "video_title", "created_at").
-		Values(item.ID, item.UserID, item.Word, item.IPA, item.PartOfSpeech, item.Meaning, item.Example, item.VideoID, item.VideoTitle, item.CreatedAt).
+		Values(item.ID, item.UserID, item.Word, item.IPA, item.PartOfSpeech, item.Meaning, item.Example, squirrel.Expr("NULLIF(?, '')::uuid", item.VideoID), item.VideoTitle, item.CreatedAt).
 		ToSql()
 	if err != nil {
 		return fmt.Errorf("VocabularyRepo - SaveWord - ToSql: %w", err)
@@ -36,7 +36,7 @@ func (r *Repo) SaveWord(ctx context.Context, item *entity.Vocabulary) error {
 
 func (r *Repo) ListByUserID(ctx context.Context, userID string) ([]entity.Vocabulary, error) {
 	sql, args, err := r.Builder.
-		Select("id", "user_id", "word", "ipa", "part_of_speech", "meaning", "example", "video_id", "video_title", "created_at").
+		Select("id", "user_id", "word", "ipa", "part_of_speech", "meaning", "example", "COALESCE(video_id::text, '')", "video_title", "created_at").
 		From("user_vocabulary").
 		Where(squirrel.Eq{"user_id": userID}).
 		OrderBy("created_at DESC").

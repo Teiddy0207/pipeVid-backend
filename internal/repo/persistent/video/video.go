@@ -27,7 +27,7 @@ var videoColumns = []string{
 	"v.id", "v.user_id", "COALESCE(u.username, u.email, 'Creator')", "COALESCE(u.avatar_url, '')",
 	"v.title", "v.description", "v.category", "v.status", "v.visibility", "v.raw_s3_key", "v.hls_url",
 	"v.thumbnail_url", "v.duration", "v.is_reel", "v.views", "v.created_at", "v.updated_at",
-	"COALESCE(v.current_job_id, '')", "v.queued_at", "v.transcode_started_at", "v.transcode_completed_at",
+	"COALESCE(v.current_job_id::text, '')", "v.queued_at", "v.transcode_started_at", "v.transcode_completed_at",
 }
 
 type scanner interface {
@@ -64,7 +64,7 @@ func (r *Repo) GetByID(ctx context.Context, id string) (entity.Video, error) {
 	sql, args, err := r.Builder.
 		Select(videoColumns...).
 		From("videos v").
-		LeftJoin("users u ON v.user_id::text = u.id::text").
+		LeftJoin("users u ON v.user_id = u.id").
 		Where(sq.Eq{"v.id": id}).
 		ToSql()
 	if err != nil {
@@ -116,7 +116,7 @@ func (r *Repo) GetByIDs(ctx context.Context, ids []string) ([]entity.Video, erro
 	sql, args, err := r.Builder.
 		Select(videoColumns...).
 		From("videos v").
-		LeftJoin("users u ON v.user_id::text = u.id::text").
+		LeftJoin("users u ON v.user_id = u.id").
 		Where(sq.Eq{"v.id": ids}).
 		Where(sq.Eq{"v.status": entity.VideoStatusComplete}).
 		Where(sq.Eq{"v.visibility": entity.VideoVisibilityPublic}).
@@ -144,7 +144,7 @@ func (r *Repo) GetByIDs(ctx context.Context, ids []string) ([]entity.Video, erro
 }
 
 func (r *Repo) List(ctx context.Context, filter repo.VideoFilter) ([]entity.Video, int, error) {
-	countBuilder := r.Builder.Select("COUNT(*)").From("videos v").LeftJoin("users u ON v.user_id::text = u.id::text")
+	countBuilder := r.Builder.Select("COUNT(*)").From("videos v").LeftJoin("users u ON v.user_id = u.id")
 
 	if filter.UserID != "" {
 		countBuilder = countBuilder.Where(sq.Eq{"v.user_id": filter.UserID})
@@ -188,7 +188,7 @@ func (r *Repo) List(ctx context.Context, filter repo.VideoFilter) ([]entity.Vide
 	dataBuilder := r.Builder.
 		Select(videoColumns...).
 		From("videos v").
-		LeftJoin("users u ON v.user_id::text = u.id::text").
+		LeftJoin("users u ON v.user_id = u.id").
 		OrderBy("v.created_at DESC").
 		Limit(filter.Limit).
 		Offset(filter.Offset)
@@ -426,7 +426,7 @@ func (r *Repo) ApplyTranscodeEvent(ctx context.Context, ev entity.TranscodeEvent
 	selSQL, selArgs, err := r.Builder.
 		Select(videoColumns...).
 		From("videos v").
-		LeftJoin("users u ON v.user_id::text = u.id::text").
+		LeftJoin("users u ON v.user_id = u.id").
 		Where(sq.Eq{"v.id": ev.VideoID}).
 		Suffix("FOR UPDATE OF v").
 		ToSql()

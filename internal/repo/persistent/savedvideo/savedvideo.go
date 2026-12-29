@@ -118,7 +118,7 @@ func (r *Repo) ListSavedVideos(ctx context.Context, userID string, limit, offset
 		Select("v.id", "v.user_id", "COALESCE(u.username, u.email, 'Creator')", "COALESCE(u.avatar_url, '')", "v.title", "v.description", "v.category", "v.status", "v.visibility", "v.raw_s3_key", "v.hls_url", "v.thumbnail_url", "v.duration", "v.views", "v.created_at", "v.updated_at").
 		From("saved_videos sv").
 		Join("videos v ON sv.video_id = v.id").
-		LeftJoin("users u ON v.user_id::text = u.id::text").
+		LeftJoin("users u ON v.user_id = u.id").
 		Where(sq.Eq{"sv.user_id": userID}).
 		Where(viewableBy(userID)).
 		OrderBy("sv.created_at DESC").

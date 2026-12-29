@@ -25,7 +25,7 @@ func New(pg *postgres.Postgres) repo.LiveSessionRepo {
 // session without any processed event yet reads as zeros.
 var sessionColumns = []string{
 	"id", "livestream_id", "title", "thumbnail_url", "category",
-	"started_at", "ended_at", "COALESCE(replay_video_id, '')", "created_at",
+	"started_at", "ended_at", "COALESCE(replay_video_id::text, '')", "created_at",
 	"COALESCE((SELECT st.hearts FROM live_session_stats st WHERE st.session_id = live_sessions.id), 0)",
 	"COALESCE((SELECT st.chat_messages FROM live_session_stats st WHERE st.session_id = live_sessions.id), 0)",
 	"COALESCE((SELECT st.unique_chatters FROM live_session_stats st WHERE st.session_id = live_sessions.id), 0)",
@@ -167,7 +167,7 @@ func (r *Repo) SetReplayVideo(ctx context.Context, id, videoID string) error {
 	}
 	defer tx.Rollback(ctx)
 	var previous string
-	if err := tx.QueryRow(ctx, "SELECT COALESCE(replay_video_id, '') FROM live_sessions WHERE id = $1 FOR UPDATE", id).Scan(&previous); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT COALESCE(replay_video_id::text, '') FROM live_sessions WHERE id = $1 FOR UPDATE", id).Scan(&previous); err != nil {
 		return err
 	}
 	if previous == videoID {
@@ -199,7 +199,7 @@ func (r *Repo) RecordViewer(ctx context.Context, sessionID, identity string) err
 	}
 	defer tx.Rollback(ctx)
 	var replay string
-	if err := tx.QueryRow(ctx, "SELECT COALESCE(replay_video_id, '') FROM live_sessions WHERE id = $1 FOR UPDATE", sessionID).Scan(&replay); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT COALESCE(replay_video_id::text, '') FROM live_sessions WHERE id = $1 FOR UPDATE", sessionID).Scan(&replay); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO live_session_viewers (session_id, identity)

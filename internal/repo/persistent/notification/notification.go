@@ -21,7 +21,7 @@ func (r *Repository) Store(ctx context.Context, notif *entity.Notification) erro
 	sql, args, err := r.Builder.
 		Insert("notifications").
 		Columns("id", "user_id", "sender_id", "sender_name", "sender_avatar", "type", "title", "message", "target_url", "is_read", "created_at").
-		Values(notif.ID, notif.UserID, notif.SenderID, notif.SenderName, notif.SenderAvatar, notif.Type, notif.Title, notif.Message, notif.TargetURL, notif.IsRead, notif.CreatedAt).
+		Values(notif.ID, notif.UserID, squirrel.Expr("NULLIF(?, '')::uuid", notif.SenderID), notif.SenderName, notif.SenderAvatar, notif.Type, notif.Title, notif.Message, notif.TargetURL, notif.IsRead, notif.CreatedAt).
 		ToSql()
 	if err != nil {
 		return fmt.Errorf("NotificationRepo - Store - ToSql: %w", err)
@@ -56,7 +56,7 @@ func (r *Repository) ListByUserID(ctx context.Context, userID string, limit, off
 	}
 
 	sql, args, err := r.Builder.
-		Select("id", "user_id", "sender_id", "sender_name", "sender_avatar", "type", "title", "message", "target_url", "is_read", "created_at").
+		Select("id", "user_id", "COALESCE(sender_id::text, '')", "sender_name", "sender_avatar", "type", "title", "message", "target_url", "is_read", "created_at").
 		From("notifications").
 		Where(squirrel.Eq{"user_id": userID}).
 		OrderBy("created_at DESC").

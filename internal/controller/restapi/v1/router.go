@@ -46,17 +46,17 @@ func NewRoutes(apiV1Group fiber.Router, u usecase.User, vd usecase.Video, ls use
 		videosPublicGroup.Get("/trending", r.listTrendingVideos)
 		videosPublicGroup.Get("/reels", r.listReels)
 		videosPublicGroup.Get("/feed/personalized", r.getPersonalizedFeed)
-		videosPublicGroup.Get("/:id", r.getVideo)
-		videosPublicGroup.Get("/:id/subtitles", r.getVideoSubtitles)
-		videosPublicGroup.Post("/:id/view-session", rl.Limit("view-session", 60, time.Minute), r.startViewSession)
-		videosPublicGroup.Post("/:id/views", rl.Limit("views", 60, time.Minute), r.recordVideoView)
-		videosPublicGroup.Get("/:id/comments", r.listVideoComments)
-		videosPublicGroup.Get("/:id/replay-chat", r.getVideoReplayChat)
+		videosPublicGroup.Get("/:id", validIDs, r.getVideo)
+		videosPublicGroup.Get("/:id/subtitles", validIDs, r.getVideoSubtitles)
+		videosPublicGroup.Post("/:id/view-session", validIDs, rl.Limit("view-session", 60, time.Minute), r.startViewSession)
+		videosPublicGroup.Post("/:id/views", validIDs, rl.Limit("views", 60, time.Minute), r.recordVideoView)
+		videosPublicGroup.Get("/:id/comments", validIDs, r.listVideoComments)
+		videosPublicGroup.Get("/:id/replay-chat", validIDs, r.getVideoReplayChat)
 	}
 
 	commentsPublicGroup := apiV1Group.Group("/comments", optionalAuth)
 	{
-		commentsPublicGroup.Get("/:id/replies", r.listCommentReplies)
+		commentsPublicGroup.Get("/:id/replies", validIDs, r.listCommentReplies)
 	}
 
 	// Liking and commenting require a real logged-in identity — an
@@ -65,29 +65,29 @@ func NewRoutes(apiV1Group fiber.Router, u usecase.User, vd usecase.Video, ls use
 	// state (see BUSINESS_REQUIREMENTS.md).
 	videosProtectedGroup := apiV1Group.Group("/videos", auth)
 	{
-		videosProtectedGroup.Get("/:id/progress", r.watchProgress)
-		videosProtectedGroup.Put("/:id/progress", rl.Limit("watch-progress", 60, time.Minute), r.watchProgress)
-		videosProtectedGroup.Post("/:id/like", rl.Limit("like", 60, time.Minute), r.toggleLikeVideo)
-		videosProtectedGroup.Post("/:id/comments", rl.Limit("comment", 10, time.Minute), r.createComment)
-		videosProtectedGroup.Post("/:id/save", rl.Limit("save", 60, time.Minute), r.toggleSaveVideo)
+		videosProtectedGroup.Get("/:id/progress", validIDs, r.watchProgress)
+		videosProtectedGroup.Put("/:id/progress", validIDs, rl.Limit("watch-progress", 60, time.Minute), r.watchProgress)
+		videosProtectedGroup.Post("/:id/like", validIDs, rl.Limit("like", 60, time.Minute), r.toggleLikeVideo)
+		videosProtectedGroup.Post("/:id/comments", validIDs, rl.Limit("comment", 10, time.Minute), r.createComment)
+		videosProtectedGroup.Post("/:id/save", validIDs, rl.Limit("save", 60, time.Minute), r.toggleSaveVideo)
 	}
 
 	commentsProtectedGroup := apiV1Group.Group("/comments", auth)
 	{
-		commentsProtectedGroup.Post("/:id/like", rl.Limit("comment-like", 60, time.Minute), r.toggleLikeComment)
+		commentsProtectedGroup.Post("/:id/like", validIDs, rl.Limit("comment-like", 60, time.Minute), r.toggleLikeComment)
 	}
 
 	postsGroup := apiV1Group.Group("/posts", auth)
 	{
 		postsGroup.Post("/", rl.Limit("post", 5, time.Minute), r.createPost)
-		postsGroup.Post("/:id/like", rl.Limit("post-like", 60, time.Minute), r.togglePostLike)
-		postsGroup.Delete("/:id", r.deletePost)
+		postsGroup.Post("/:id/like", validIDs, rl.Limit("post-like", 60, time.Minute), r.togglePostLike)
+		postsGroup.Delete("/:id", validIDs, r.deletePost)
 	}
 
 	channelsPublicGroup := apiV1Group.Group("/channels", optionalAuth)
 	{
-		channelsPublicGroup.Get("/:id", r.getChannelDetails)
-		channelsPublicGroup.Get("/:id/posts", r.listUserPosts)
+		channelsPublicGroup.Get("/:id", validIDs, r.getChannelDetails)
+		channelsPublicGroup.Get("/:id/posts", validIDs, r.listUserPosts)
 	}
 
 	// Internal service-to-service webhooks: worker heartbeat + SRS http_hooks.
@@ -104,20 +104,20 @@ func NewRoutes(apiV1Group fiber.Router, u usecase.User, vd usecase.Video, ls use
 	// Live view counter of a watch page (docs/message-contract.md §2.3).
 	// Browsers can't set headers on a WebSocket, so it is anonymous: only
 	// publicly viewable videos can be watched this way.
-	apiV1Group.Get("/ws/videos/:id/views", r.wsViewsUpgrade, websocket.New(r.wsViews))
+	apiV1Group.Get("/ws/videos/:id/views", validIDs, r.wsViewsUpgrade, websocket.New(r.wsViews))
 
 	livePublicGroup := apiV1Group.Group("/live")
 	{
 		livePublicGroup.Get("/streams", r.listActiveStreams)
-		livePublicGroup.Get("/streams/:id", r.getStream)
-		livePublicGroup.Post("/streams/:id/presence", optionalAuth, rl.Limit("live-presence", 120, time.Minute), r.liveHeartbeat)
-		livePublicGroup.Delete("/streams/:id/presence", optionalAuth, rl.Limit("live-leave", 120, time.Minute), r.liveLeave)
-		livePublicGroup.Get("/streams/:id/viewers", r.liveViewersEvents)
-		livePublicGroup.Get("/streams/:id/master.m3u8", r.liveMaster)
-		livePublicGroup.Get("/streams/:id/sessions", r.listLiveSessions)
-		livePublicGroup.Get("/sessions/:sessionID/chat", r.getSessionChatHistory)
-		livePublicGroup.Post("/streams/:id/chat", auth, rl.Limit("chat", 20, 30*time.Second), r.sendChatMessage)
-		livePublicGroup.Post("/streams/:id/heart", optionalAuth, rl.Limit("heart", 120, time.Minute), r.heartStream)
+		livePublicGroup.Get("/streams/:id", validIDs, r.getStream)
+		livePublicGroup.Post("/streams/:id/presence", validIDs, optionalAuth, rl.Limit("live-presence", 120, time.Minute), r.liveHeartbeat)
+		livePublicGroup.Delete("/streams/:id/presence", validIDs, optionalAuth, rl.Limit("live-leave", 120, time.Minute), r.liveLeave)
+		livePublicGroup.Get("/streams/:id/viewers", validIDs, r.liveViewersEvents)
+		livePublicGroup.Get("/streams/:id/master.m3u8", validIDs, r.liveMaster)
+		livePublicGroup.Get("/streams/:id/sessions", validIDs, r.listLiveSessions)
+		livePublicGroup.Get("/sessions/:sessionID/chat", validIDs, r.getSessionChatHistory)
+		livePublicGroup.Post("/streams/:id/chat", validIDs, auth, rl.Limit("chat", 20, 30*time.Second), r.sendChatMessage)
+		livePublicGroup.Post("/streams/:id/heart", validIDs, optionalAuth, rl.Limit("heart", 120, time.Minute), r.heartStream)
 		livePublicGroup.Post("/auth", internalOnly, r.authenticateRTMPStreamKey) // SRS on_publish
 		livePublicGroup.Post("/unpublish", internalOnly, r.unpublishRTMPStream)  // SRS on_unpublish
 		livePublicGroup.Post("/dvr", internalOnly, r.handleDVRComplete)          // SRS on_dvr
@@ -128,12 +128,12 @@ func NewRoutes(apiV1Group fiber.Router, u usecase.User, vd usecase.Video, ls use
 	{
 		adminGroup.Get("/dashboard", r.getAdminDashboard)
 		adminGroup.Get("/workers", r.getAdminWorkers)
-		adminGroup.Post("/streams/:id/ban", r.banStream)
-		adminGroup.Post("/streams/:id/unban", r.unbanStream)
-		adminGroup.Post("/videos/:id/ban", r.banVideo)
+		adminGroup.Post("/streams/:id/ban", validIDs, r.banStream)
+		adminGroup.Post("/streams/:id/unban", validIDs, r.unbanStream)
+		adminGroup.Post("/videos/:id/ban", validIDs, r.banVideo)
 		adminGroup.Get("/users", r.listAdminUsers)
-		adminGroup.Post("/users/:id/ban", r.banUser)
-		adminGroup.Post("/users/:id/unban", r.unbanUser)
+		adminGroup.Post("/users/:id/ban", validIDs, r.banUser)
+		adminGroup.Post("/users/:id/unban", validIDs, r.unbanUser)
 	}
 
 	// Protected routes
@@ -143,14 +143,14 @@ func NewRoutes(apiV1Group fiber.Router, u usecase.User, vd usecase.Video, ls use
 	{
 		vocabGroup.Post("/", r.saveWord)
 		vocabGroup.Get("/", r.listWords)
-		vocabGroup.Delete("/:id", r.deleteWord)
+		vocabGroup.Delete("/:id", validIDs, r.deleteWord)
 	}
 
 	notifGroup := protected.Group("/notifications")
 	{
 		notifGroup.Get("/", r.listNotifications)
 		notifGroup.Post("/read-all", r.markAllNotificationsRead)
-		notifGroup.Post("/:id/read", r.markNotificationRead)
+		notifGroup.Post("/:id/read", validIDs, r.markNotificationRead)
 	}
 
 	userGroup := protected.Group("/user")
@@ -164,7 +164,7 @@ func NewRoutes(apiV1Group fiber.Router, u usecase.User, vd usecase.Video, ls use
 		userGroup.Get("/saved", r.listSavedVideos)
 	}
 
-	protected.Post("/channels/:id/follow", rl.Limit("follow", 30, time.Minute), r.toggleFollowChannel)
+	protected.Post("/channels/:id/follow", validIDs, rl.Limit("follow", 30, time.Minute), r.toggleFollowChannel)
 
 	protected.Post("/uploads/image-url", rl.Limit("upload-image", 60, time.Hour), r.createImageUpload)
 
@@ -173,12 +173,12 @@ func NewRoutes(apiV1Group fiber.Router, u usecase.User, vd usecase.Video, ls use
 		studioGroup.Get("/videos", r.listStudioVideos)
 		studioGroup.Post("/upload-url", rl.Limit("upload", 20, time.Hour), r.createVideoUpload)
 		studioGroup.Post("/confirm-upload", r.confirmVideoUpload)
-		studioGroup.Post("/videos/:id/publish", r.publishVideo)
-		studioGroup.Post("/videos/:id/subtitles", r.uploadVideoSubtitles)
-		studioGroup.Put("/videos/:id", r.updateVideo)
-		studioGroup.Put("/videos/:id/thumbnail", r.updateThumbnail)
-		studioGroup.Delete("/videos/:id", r.deleteVideo)
-		studioGroup.Post("/videos/:id/retry", r.retryTranscode)
+		studioGroup.Post("/videos/:id/publish", validIDs, r.publishVideo)
+		studioGroup.Post("/videos/:id/subtitles", validIDs, r.uploadVideoSubtitles)
+		studioGroup.Put("/videos/:id", validIDs, r.updateVideo)
+		studioGroup.Put("/videos/:id/thumbnail", validIDs, r.updateThumbnail)
+		studioGroup.Delete("/videos/:id", validIDs, r.deleteVideo)
+		studioGroup.Post("/videos/:id/retry", validIDs, r.retryTranscode)
 		studioGroup.Get("/live/key", r.getStreamKey)
 		studioGroup.Post("/live/reset-key", r.resetStreamKey)
 		studioGroup.Put("/live/info", r.updateStreamInfo)

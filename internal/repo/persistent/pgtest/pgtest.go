@@ -80,6 +80,18 @@ func New(t testing.TB) *postgres.Postgres {
 	return pg
 }
 
+// User stores a new account and returns its ID. Videos, channels and
+// interactions reference users, so tests need a real owner.
+func User(t testing.TB, pg *postgres.Postgres) string {
+	t.Helper()
+	id := uuid.NewString()
+	if _, err := pg.Pool.Exec(context.Background(),
+		`INSERT INTO users (id, username, email, password_hash) VALUES ($1::uuid, $1::text, $1::text || '@test.local', 'x')`, id); err != nil {
+		t.Fatalf("pgtest: create user: %v", err)
+	}
+	return id
+}
+
 func withDatabase(rawURL, dbName string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {

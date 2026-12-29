@@ -21,6 +21,9 @@ import (
 const Stream = "watch:progress:events"
 const group = "watch-progress-db"
 
+// foreignKeyViolation is the PostgreSQL error code for a missing parent row.
+const foreignKeyViolation = "23503"
+
 type Progress struct {
 	Duration  float64 `json:"duration_seconds"`
 	Position  float64 `json:"position_seconds"`
@@ -94,7 +97,12 @@ func (s *Service) handle(ctx context.Context, m redis.XMessage) error {
 		}
 	}
 	if _, err := s.PG.Exec(ctx, upsert, field("user_id"), field("video_id"), position, completed, m.ID, duration); err != nil {
-		return err
+		// The video (or account) was deleted after this event was queued: there
+		// is nothing left to save, so drop the event instead of retrying forever.
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != foreignKeyViolation {
+			return err
+		}
 	}
 	// Only one persistence group owns this stream. ACK and delete atomically.
 	_, err = s.Redis.TxPipelined(ctx, func(p redis.Pipeliner) error {

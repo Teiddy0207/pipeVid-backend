@@ -24,15 +24,15 @@ type UpdateThumbnail struct {
 }
 
 type ConfirmUpload struct {
-	VideoID string `json:"video_id" validate:"required"`
+	VideoID string `json:"video_id" validate:"required,uuid"`
 }
 
 // TranscodeWebhook is the signed worker → backend webhook body
 // (docs/message-contract.md §4.2).
 type TranscodeWebhook struct {
 	SchemaVersion   int    `json:"schema_version" validate:"eq=1"`
-	JobID           string `json:"job_id" validate:"required"`
-	VideoID         string `json:"video_id" validate:"required"`
+	JobID           string `json:"job_id" validate:"required,uuid"`
+	VideoID         string `json:"video_id" validate:"required,uuid"`
 	Status          string `json:"status" validate:"required,oneof=PROCESSING COMPLETED FAILED"`
 	HLSMasterURL    string `json:"hls_master_url"`
 	DurationSeconds int    `json:"duration_seconds,omitempty"`

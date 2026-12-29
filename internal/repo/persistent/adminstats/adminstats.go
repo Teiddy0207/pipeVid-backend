@@ -36,7 +36,7 @@ func (r *Repo) ChannelStats(ctx context.Context) (entity.ChannelStats, error) {
 			(SELECT COUNT(*) FROM channel_users),
 			(SELECT COUNT(DISTINCT user_id) FROM livestreams WHERE is_live = true),
 			(SELECT COUNT(DISTINCT c.user_id) FROM channel_users c
-				JOIN users u ON u.id::text = c.user_id WHERE u.is_banned)
+				JOIN users u ON u.id = c.user_id WHERE u.is_banned)
 	`
 
 	var stats entity.ChannelStats

@@ -18,6 +18,9 @@ func (r *V1) saveWord(ctx *fiber.Ctx) error {
 	if err := ctx.BodyParser(&req); err != nil {
 		return errorResponse(ctx, http.StatusBadRequest, "invalid request body")
 	}
+	if err := r.v.Struct(req); err != nil {
+		return errorResponse(ctx, http.StatusBadRequest, err.Error())
+	}
 
 	res, err := r.vocab.SaveWord(ctx.UserContext(), userID, req)
 	if err != nil {
