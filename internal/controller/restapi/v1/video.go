@@ -447,6 +447,7 @@ func (r *V1) publishVideo(ctx *fiber.Ctx) error {
 // @Param        id path string true "Video ID"
 // @Success      200 {object} response.ViewSessionResponse
 // @Failure      404 {object} response.Error
+// @Failure      409 {object} response.Error "video is not ready to play yet"
 // @Router       /v1/videos/{id}/view-session [post]
 func (r *V1) startViewSession(ctx *fiber.Ctx) error {
 	videoID := ctx.Params("id")
@@ -456,6 +457,9 @@ func (r *V1) startViewSession(ctx *fiber.Ctx) error {
 	if err != nil {
 		if errors.Is(err, entity.ErrVideoNotFound) {
 			return errorResponse(ctx, http.StatusNotFound, "video not found")
+		}
+		if errors.Is(err, entity.ErrVideoNotReady) {
+			return errorResponse(ctx, http.StatusConflict, "video is not ready to play yet")
 		}
 		r.l.Error(err, "restapi - v1 - startViewSession")
 		return errorResponse(ctx, http.StatusInternalServerError, "failed to start view session")
@@ -477,6 +481,7 @@ func (r *V1) startViewSession(ctx *fiber.Ctx) error {
 // @Success      200 {object} response.RecordViewResponse
 // @Failure      400 {object} response.Error
 // @Failure      425 {object} response.Error "minimum watch time not reached yet"
+// @Failure      409 {object} response.Error "video is not ready to play yet"
 // @Router       /v1/videos/{id}/views [post]
 func (r *V1) recordVideoView(ctx *fiber.Ctx) error {
 	videoID := ctx.Params("id")
@@ -498,6 +503,9 @@ func (r *V1) recordVideoView(ctx *fiber.Ctx) error {
 	if err != nil {
 		if errors.Is(err, entity.ErrVideoNotFound) {
 			return errorResponse(ctx, http.StatusNotFound, "video not found")
+		}
+		if errors.Is(err, entity.ErrVideoNotReady) {
+			return errorResponse(ctx, http.StatusConflict, "video is not ready to play yet")
 		}
 		if errors.Is(err, entity.ErrViewTicketTooEarly) {
 			return errorResponse(ctx, http.StatusTooEarly, err.Error())

@@ -147,3 +147,45 @@ func TestRecordView_TicketCannotBeReusedByAnotherViewer(t *testing.T) {
 	require.ErrorIs(t, err, entity.ErrViewTicketInvalid)
 	assert.Len(t, f.pub.got, 1)
 }
+
+// Until transcoding finishes there is nothing to watch: nobody gets a ticket
+// or a view, not even the owner, who may already open the page.
+func TestViews_UnfinishedVideoIsNotCounted(t *testing.T) {
+	t.Parallel()
+	for _, status := range []entity.VideoStatus{
+		entity.VideoStatusPending, entity.VideoStatusProcessing, entity.VideoStatusFailed, entity.VideoStatusBanned,
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			t.Parallel()
+			v := publicVideo
+			v.Status = status
+			f := newViewFixture(t, v)
+			f.repo.On("GetByID", mock.Anything, v.ID).Return(v, nil)
+			ctx := context.Background()
+
+			_, err := f.uc.StartViewSession(ctx, "v1", "owner")
+			require.ErrorIs(t, err, entity.ErrVideoNotReady)
+			recorded, _, err := f.uc.RecordView(ctx, "v1", f.ticket(t, "v1", 11*time.Second), "owner", "1.2.3.4", "UA")
+			require.ErrorIs(t, err, entity.ErrVideoNotReady)
+			assert.False(t, recorded)
+
+			_, err = f.uc.StartViewSession(ctx, "v1", "someone-else")
+			require.ErrorIs(t, err, entity.ErrVideoNotFound)
+			_, _, err = f.uc.RecordView(ctx, "v1", f.ticket(t, "v1", 11*time.Second), "someone-else", "1.2.3.4", "UA")
+			require.ErrorIs(t, err, entity.ErrVideoNotFound)
+
+			assert.False(t, f.mr.Exists("video_views:v1"))
+			assert.Empty(t, f.pub.got)
+		})
+	}
+}
+
+func TestStartViewSession_OwnerOfFinishedVideoGetsTicket(t *testing.T) {
+	t.Parallel()
+	f := newViewFixture(t, publicVideo)
+	f.repo.On("GetByID", mock.Anything, publicVideo.ID).Return(publicVideo, nil)
+
+	ticket, err := f.uc.StartViewSession(context.Background(), "v1", "owner")
+	require.NoError(t, err)
+	assert.NotEmpty(t, ticket)
+}

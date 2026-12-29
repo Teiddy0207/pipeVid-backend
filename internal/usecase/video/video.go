@@ -140,10 +140,18 @@ func New(r videoRepository, vRepo *view.Repo, likeRepo repo.LikeRepo, savedRepo 
 
 // StartViewSession is called when playback starts: it returns a one-time
 // ticket the client redeems via RecordView after entity.MinWatchForView of
-// watching. userID may be "" (anonymous viewers count too).
+// watching. userID may be "" (anonymous viewers count too). Only a finished
+// video can be watched, so even its owner gets ErrVideoNotReady before that.
 func (u *UseCase) StartViewSession(ctx context.Context, videoID, userID string) (string, error) {
-	if err := u.EnsureViewable(ctx, videoID, userID); err != nil {
+	v, err := u.repo.GetByID(ctx, videoID)
+	if err != nil {
 		return "", err
+	}
+	if !v.ViewableBy(userID) {
+		return "", entity.ErrVideoNotFound
+	}
+	if v.Status != entity.VideoStatusComplete {
+		return "", entity.ErrVideoNotReady
 	}
 	if u.viewRepo == nil {
 		return "", fmt.Errorf("VideoUseCase - StartViewSession: view counter unavailable")
@@ -165,6 +173,9 @@ func (u *UseCase) RecordView(ctx context.Context, videoID, ticket, userID, clien
 	}
 	if !v.ViewableBy(userID) {
 		return false, 0, entity.ErrVideoNotFound
+	}
+	if v.Status != entity.VideoStatusComplete {
+		return false, 0, entity.ErrVideoNotReady
 	}
 	if u.viewRepo == nil {
 		return false, v.Views, nil
